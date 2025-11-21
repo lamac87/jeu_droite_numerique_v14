@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Droites Numériques - Addition Signée (V14 Test JS iOS)</title>
+    <style>
+        /* CSS pour l'ergonomie générale */
+        body { 
+            font-family: sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            padding: 5px; 
+            background-color: #f4f4f4; 
+            user-select: none; 
+            margin: 0; 
+            min-height: 100vh;
+            overflow: hidden; 
+        }
+        #game-container { 
+            width: 100%; 
+            max-width: 1000px; 
+            margin-top: 5px; 
+            background-color: white; 
+            padding: 10px 5px; 
+            border-radius: 10px; 
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1); 
+        }
+        h1 { font-size: 1.3em; color: #333; margin-bottom: 5px; } 
+        
+        #operation-display { font-size: 1.6em; margin-bottom: 10px; text-align: center; font-weight: bold; }
+        #current-phase-instruction { font-weight: bold; color: #666; margin-bottom: 5px; font-size: 0.9em; min-height: 1.2em; }
+
+        /* Conteneur de la réglette - touch-action pour iOS */
+        #droite-numerique-visuel { 
+            position: relative; 
+            height: 110px; 
+            margin: 0 10px; 
+            cursor: crosshair; 
+            touch-action: none; 
+            -webkit-user-drag: none;
+        }
+        
+        #graduation-line { position: absolute; top: 60%; left: 0; width: 100%; height: 3px; background-color: #888; transform: translateY(-50%); }
+        
+        /* Graduation et Labels */
+        .tick { position: absolute; background-color: #888; transform: translateX(-50%); }
+        .tick-025 { top: 50%; height: 10%; width: 1px; opacity: 0.6; } 
+        .tick-050 { top: 40%; height: 20%; width: 1px; } 
+        .tick-100 { top: 30%; height: 40%; width: 2px; } 
+        .label { position: absolute; top: 85%; transform: translateX(-50%); font-size: 0.65em; color: #555; } 
+        
+        /* Segments et Marqueur */
+        .segment { position: absolute; height: 15px; border-radius: 5px; opacity: 0.8; transition: opacity 0.3s; pointer-events: none; }
+        #segment-n1 { top: 15%; background-color: #3f51b5; }
+        #segment-n2 { bottom: 15%; background-color: #ff9800; }
+        #result-marker {
+            position: absolute; top: 60%; width: 15px; height: 30px; background-color: #e91e63;
+            border-radius: 50%; cursor: grab; z-index: 10; transform: translate(-50%, -50%); border: 2px solid white; display: none; 
+        }
+        
+        /* Zone de validation et boutons */
+        #validation-area { margin-top: 10px; text-align: center; } 
+        #message { font-size: 1.1em; font-weight: bold; min-height: 30px; } 
+        button { padding: 8px 15px; font-size: 0.9em; cursor: pointer; border-radius: 5px; margin-top: 5px; margin-left: 5px; }
+        
+        .check-btn { background-color: #007bff; color: white; border: none; }
+        .check-btn:hover { background-color: #0056b3; }
+        #validation-area > button:last-child { background-color: #4CAF50; color: white; border: none; }
+        #validation-area > button:last-child:hover { background-color: #45a049; }
+
+        .n1-value { color: #3f51b5; }
+        .n2-value { color: #ff9800; }
+        .valide { color: #4CAF50; }
+        .invalide { color: #F44336; }
+    </style>
+</head>
+<body>
+
+    <h1>Droites Numériques Interactives 🎯</h1>
+
+    <div id="game-container">
+        <div id="operation-display">
+            <span class="n1-value" id="n1-display"></span> + <span class="n2-value" id="n2-display"></span> = ?
+        </div>
+        
+        <div id="current-phase-instruction"></div>
+
+        <div id="droite-numerique-visuel">
+            <div id="graduation-line"></div>
+            
+            <div id="segment-n1" class="segment" style="width: 0px;"></div>
+            <div id="segment-n2" class="segment" style="width: 0px;"></div>
+
+            <div id="result-marker"></div>
+        </div>
+
+        <div id="validation-area">
+            <div id="message"></div>
+            <button id="check-button" class="check-btn" onclick="checkResult()" style="display: none;">Vérifier le Résultat</button>
+            <button onclick="initGame()">Nouvelle Opération</button>
+        </div>
+    </div>
+
+    <script>
+        const MIN_VAL = -3.00;
+        const MAX_VAL = 3.00;
+        let LINE_WIDTH = 0; 
+        const TOLERANCE = 0.1; 
+
+        let currentN1, currentN2, currentResult;
+        let currentPhase = 1; 
+        let startN1Pixel, endN1Pixel; 
+        
+        let isMarkerDragging = false; 
+        let isDrawing = false; 
+        
+        const operations = [
+            {n1: 2.25, n2: -1.50}, {n1: -0.50, n2: -2.00}, {n1: -1.75, n2: 2.75}, 
+            {n1: 1.00, n2: -2.50}, {n1: 0.75, n2: 1.25}, {n1: 1.75, n2: 0.75},
+            {n1: -0.25, n2: -2.75}, {n1: 2.50, n2: -1.25}, {n1: -0.75, n2: 0.50},
+            {n1: -2.25, n2: 2.25}, {n1: 0.50, n2: 2.00}, {n1: 1.25, n2: -2.75},
+            {n1: -1.00, n2: -0.75}, {n1: 2.75, n2: -0.50}, {n1: -3.00, n2: 1.50}
+        ];
+
+        const lineContainer = document.getElementById('droite-numerique-visuel');
+        const marker = document.getElementById('result-marker');
+        
+        // --- Conversions et Utilitaires ---
+        function valueToPixel(value) {
+            if (LINE_WIDTH === 0) return 0; 
+            return (value - MIN_VAL) / (MAX_VAL - MIN_VAL) * LINE_WIDTH;
+        }
+        function pixelToValue(pixel) {
+            if (LINE_WIDTH === 0) return 0; 
+            let val = (pixel / LINE_WIDTH) * (MAX_VAL - MIN_VAL) + MIN_VAL;
+            return Math.round(val * 4) / 4; 
+        }
+        function getClientX(e) {
+            return e.touches ? e.touches[0].clientX : e.clientX;
+        }
+
+        // --- Initialisation ---
+        function calculateLineWidth() {
+            LINE_WIDTH = lineContainer.clientWidth; 
+        }
+
+        function drawTicks() {
+            calculateLineWidth(); 
+            Array.from(lineContainer.querySelectorAll('.tick, .label')).forEach(el => el.remove());
+            
+            for (let v = MIN_VAL; v <= MAX_VAL; v += 0.25) {
+                const px = valueToPixel(v);
+                let roundedV = Math.round(v * 100) / 100;
+
+                const isInteger = Math.abs(roundedV % 1) < 0.01;
+                const tick = document.createElement('div');
+                tick.className = 'tick';
+                
+                if (isInteger) {
+                    tick.classList.add('tick-100');
+                } else if (Math.abs((roundedV * 100) % 50) < 0.01 && !isInteger) {
+                    tick.classList.add('tick-050');
+                } else {
+                    tick.classList.add('tick-025');
+                }
+
+                tick.style.left = `${px}px`;
+                lineContainer.appendChild(tick);
+
+                const label = document.createElement('div');
+                label.className = 'label';
+                label.textContent = roundedV.toFixed(2).replace('.', ','); 
+                label.style.left = `${px}px`;
+                lineContainer.appendChild(label);
+            }
+        }
+        
+        function startGame() {
+            const op = operations[Math.floor(Math.random() * operations.length)];
+            currentN1 = op.n1;
+            currentN2 = op.n2;
+            currentResult = (currentN1 + currentN2);
+
+            document.getElementById('n1-display').textContent = currentN1.toFixed(2).replace('.', ',');
+            document.getElementById('n2-display').textContent = currentN2.toFixed(2).replace('.', ',');
+            document.getElementById('message').textContent = "";
+            document.getElementById('result-marker').style.display = 'none';
+            document.getElementById('check-button').style.display = 'none';
+            
+            drawTicks();
+            document.getElementById('result-marker').style.left = `${valueToPixel(0)}px`;
+
+            resetSegments();
+            currentPhase = 1;
+            updateInstruction();
+        }
+
+        function resetSegments() {
+            document.getElementById('segment-n1').style.width = '0px';
+            document.getElementById('segment-n2').style.width = '0px';
+            document.getElementById('segment-n1').style.opacity = 0;
+            document.getElementById('segment-n2').style.opacity = 0;
+        }
+        
+        function updateInstruction() {
+            const instr = document.getElementById('current-phase-instruction');
+            const checkBtn = document.getElementById('check-button');
+            
+            document.getElementById('result-marker').style.display = 'none';
+            checkBtn.style.display = 'none';
+
+            switch (currentPhase) {
+                case 1:
+                    instr.textContent = `Phase 1 : Tracez le premier nombre (${currentN1.toFixed(2).replace('.', ',')}) en glissant depuis le zéro.`;
+                    break;
+                case 2:
+                    instr.textContent = `Phase 2 : Tracez le deuxième nombre (${currentN2.toFixed(2).replace('.', ',')}) en glissant depuis la fin du segment bleu.`;
+                    break;
+                case 3:
+                    instr.textContent = `Phase 3 : Déplacez le marqueur rose au point final, puis cliquez sur VÉRIFIER.`;
+                    document.getElementById('result-marker').style.display = 'block';
+                    checkBtn.style.display = 'inline-block';
+                    break;
+                default:
+                    instr.textContent = "";
+            }
+        }
+        
+        // --- Fonctions de Glissement/Dessin/Marqueur ---
+        function draggingMarker(e) {
+            if (!isMarkerDragging) return;
+            const rect = lineContainer.getBoundingClientRect();
+            let newPos = getClientX(e) - rect.left;
+            
+            if (newPos < 0) newPos = 0;
+            if (newPos > LINE_WIDTH) newPos = LINE_WIDTH;
+            
+            marker.style.left = `${newPos}px`;
+        }
+        
+        function drawing(e) {
+            if (!isDrawing) return;
+            
+            const rect = lineContainer.getBoundingClientRect();
+            let currentPixel = getClientX(e) - rect.left;
+
+            if (currentPixel < 0) currentPixel = 0;
+            if (currentPixel > LINE_WIDTH) currentPixel = LINE_WIDTH;
+            
+            endN1Pixel = currentPixel;
+            
+            const segmentEl = (currentPhase === 1) ? document.getElementById('segment-n1') : document.getElementById('segment-n2');
+
+            let startPos = Math.min(startN1Pixel, endN1Pixel);
+            let width = Math.abs(startN1Pixel - endN1Pixel);
+
+            segmentEl.style.left = `${startPos}px`;
+            segmentEl.style.width = `${width}px`;
+            segmentEl.style.opacity = 1;
+        }
+
+        function endDrag(e) {
+            if (isMarkerDragging) {
+                isMarkerDragging = false;
+                marker.style.cursor = 'grab';
+            } else if (isDrawing) {
+                isDrawing = false;
+                
+                const startVal = pixelToValue(startN1Pixel);
+                const finalPixel = endN1Pixel;
+                const valueDrawn = pixelToValue(finalPixel) - startVal;
+                const targetValue = (currentPhase === 1) ? currentN1 : currentN2;
+
+                const isAccurate = Math.abs(valueDrawn - targetValue) < TOLERANCE;
+
+                if (isAccurate) {
+                    document.getElementById('message').textContent = `Phase ${currentPhase} réussie ! Tracé à ${valueDrawn.toFixed(2).replace('.', ',')}.`;
+                    currentPhase++;
+                    updateInstruction();
+                } else {
+                    document.getElementById('message').textContent = `Erreur de tracé. La valeur attendue était ${targetValue.toFixed(2).replace('.', ',')}. Recommencez.`;
+                    const segmentEl = (currentPhase === 1) ? document.getElementById('segment-n1') : document.getElementById('segment-n2');
+                    segmentEl.style.width = '0px';
+                    segmentEl.style.opacity = 0;
+                }
+            }
+        }
+        
+        // --- Événement central unifié (Souris et Tactile) ---
+
+        function handleStart(e) {
+            const eventTarget = e.touches ? e.touches[0].target : e.target;
+            
+            // 1. Détection du Marqueur (Phase 3)
+            if (currentPhase === 3 && eventTarget === marker) {
+                isMarkerDragging = true;
+                e.stopImmediatePropagation();
+                e.preventDefault(); 
+                return;
+            }
+
+            // 2. Détection du Dessin (Phase 1 ou 2)
+            if (currentPhase < 3 && (eventTarget === lineContainer || eventTarget.parentElement === lineContainer || eventTarget.parentElement.parentElement === lineContainer)) {
+                isDrawing = true;
+                calculateLineWidth(); 
+
+                if (currentPhase === 1) {
+                    startN1Pixel = valueToPixel(0);
+                    document.getElementById('message').textContent = "";
+                } 
+                else if (currentPhase === 2) {
+                    startN1Pixel = valueToPixel(currentN1);
+                    document.getElementById('message').textContent = "";
+                }
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                return;
+            }
+        }
+        
+        function handleMove(e) {
+            if (isMarkerDragging) {
+                draggingMarker(e);
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            } else if (isDrawing) {
+                drawing(e);
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }
+        
+        // --- Vérification du Résultat Final (Phase 3) ---
+        function checkResult() {
+            if (currentPhase !== 3) return;
+            
+            const markerPos = marker.offsetLeft;
+            const chosenValue = pixelToValue(markerPos);
+            
+            const isCorrect = Math.abs(chosenValue - currentResult) < TOLERANCE; 
+            const messageEl = document.getElementById('message');
+            const resultFormatted = currentResult.toFixed(2).replace('.', ',');
+
+            if (isCorrect) {
+                messageEl.textContent = `RÉUSSITE ! Le résultat est bien ${resultFormatted}.`;
+                messageEl.className = 'valide';
+                currentPhase = 4;
+            } else {
+                messageEl.textContent = `INCORRECT. Vous avez placé ${chosenValue.toFixed(2).replace('.', ',')}. Le résultat était ${resultFormatted}.`;
+                messageEl.className = 'invalide';
+            }
+        }
+
+        // --- Événements globaux attachés au document ---
+        document.addEventListener('mousedown', handleStart);
+        document.addEventListener('mousemove', handleMove);
+        document.addEventListener('mouseup', endDrag);
+
+        document.addEventListener('touchstart', handleStart, { passive: false });
+        document.addEventListener('touchmove', handleMove, { passive: false });
+        document.addEventListener('touchend', endDrag);
+        
+        window.addEventListener('resize', () => {
+             drawTicks();
+        });
+
+        // --- FONCTION DE DÉMARRAGE MANUEL (AVEC TEST) ---
+        function initGame() {
+            // TEST : Voir si le script s'exécute
+            alert("Démarrage script réussi!"); 
+
+            calculateLineWidth(); 
+            startGame();
+        }
+
+        // Lancement initial (affichage de l'instruction d'abord)
+        window.onload = function() {
+            document.getElementById('current-phase-instruction').textContent = "Cliquez sur 'Nouvelle Opération' pour commencer.";
+            calculateLineWidth(); 
+            drawTicks();
+        };
+    </script>
+
+</body>
+</html>
